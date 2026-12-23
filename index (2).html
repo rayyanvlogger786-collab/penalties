@@ -1,0 +1,1421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Play a 90s-style Football Penalty Shootout vs Bot with referee whistle, run-up strikers, aiming, power meter, fast keeper dives, CRT mode, crowd audio, and confetti.">
+    <title>Penalty Shootout Pro — 90s Arcade</title>
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Penalty Shootout Pro — 90s Arcade">
+    <meta property="og:description" content="5-round penalty shootout against an AI keeper with referee whistle, strikers, power bar, dive saves, and stadium audio.">
+    <meta name="theme-color" content="#1b4332">
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            background: #06110c;
+            color: #f4fff8;
+            font-family: system-ui, -apple-system, Segoe UI, Arial, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+        #stage {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: grid;
+            place-items: center;
+        }
+        canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+            cursor: crosshair;
+        }
+        #crtOverlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 30;
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.16) 0px,
+                rgba(0, 0, 0, 0.16) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+        #crtOverlay.on { opacity: 1; }
+
+        .hud {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            right: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            z-index: 15;
+            pointer-events: none;
+        }
+        .hud-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .scoreboard {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(6, 18, 12, 0.9);
+            border: 2px solid #52b788;
+            border-radius: 12px;
+            padding: 8px 14px;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .scoreboard.flash-goal {
+            border-color: #50fa7b;
+            box-shadow: 0 0 24px rgba(80, 250, 123, 0.8);
+        }
+        .scoreboard.flash-save {
+            border-color: #ffd166;
+            box-shadow: 0 0 24px rgba(255, 209, 102, 0.8);
+        }
+        .team {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 900;
+            letter-spacing: 0.5px;
+        }
+        .dots { display: flex; gap: 4px; }
+        .dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(255, 255, 255, 0.5);
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .dot.goal { background: #50fa7b; border-color: #50fa7b; box-shadow: 0 0 8px #50fa7b; }
+        .dot.miss { background: #ff5d8f; border-color: #ff5d8f; }
+        .score-num {
+            font-size: 20px;
+            font-weight: 900;
+            color: #ffd166;
+            min-width: 18px;
+            text-align: center;
+        }
+        .pill {
+            background: rgba(6, 18, 12, 0.9);
+            border: 2px solid #52b788;
+            border-radius: 999px;
+            padding: 7px 13px;
+            font-size: 12px;
+            font-weight: 800;
+            color: #b7e4c7;
+        }
+        .icon-btn {
+            pointer-events: auto;
+            min-width: 40px;
+            height: 40px;
+            padding: 0 10px;
+            border-radius: 12px;
+            border: 2px solid #52b788;
+            background: rgba(6, 18, 12, 0.92);
+            color: #f4fff8;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            font-weight: 900;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+        }
+        .icon-btn:hover { border-color: #ffd166; }
+        .icon-btn.active { border-color: #00f5d4; color: #00f5d4; }
+
+        #clockWrap {
+            position: fixed;
+            top: 64px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(260px, 70vw);
+            height: 8px;
+            background: rgba(6, 18, 12, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            border-radius: 999px;
+            overflow: hidden;
+            z-index: 14;
+            display: none;
+        }
+        #clockWrap.active { display: block; }
+        #clockBar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #ff5d8f, #ffd166, #50fa7b);
+            transform-origin: left center;
+        }
+
+        #powerWrap {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(390px, 88vw);
+            background: rgba(6, 18, 12, 0.92);
+            border: 2px solid #ffd166;
+            border-radius: 14px;
+            padding: 10px 14px;
+            z-index: 15;
+            display: none;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+        }
+        #powerWrap.active { display: block; }
+        .power-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            font-weight: 900;
+            letter-spacing: 0.5px;
+            color: #ffe08a;
+            margin-bottom: 6px;
+        }
+        .power-track {
+            position: relative;
+            height: 18px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #ff5d8f 0%, #ffd166 45%, #50fa7b 78%, #00f5d4 100%);
+            overflow: hidden;
+        }
+        #powerNeedle {
+            position: absolute;
+            top: -3px;
+            bottom: -3px;
+            width: 8px;
+            border-radius: 4px;
+            background: #ffffff;
+            box-shadow: 0 0 12px #ffffff;
+            left: 0%;
+        }
+
+        .banner {
+            position: fixed;
+            top: 82px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(6, 18, 12, 0.92);
+            border: 2px solid #ffd166;
+            color: #fff;
+            padding: 7px 18px;
+            border-radius: 999px;
+            font-size: 14px;
+            font-weight: 900;
+            letter-spacing: 0.4px;
+            z-index: 14;
+            pointer-events: none;
+            white-space: nowrap;
+        }
+        .callout {
+            position: fixed;
+            top: 124px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ffd166;
+            font-size: clamp(20px, 4vw, 30px);
+            font-weight: 900;
+            letter-spacing: 2px;
+            text-shadow: 0 4px 18px rgba(0, 0, 0, 0.85);
+            z-index: 14;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+        .callout.show { opacity: 1; }
+
+        .overlay {
+            position: fixed;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            background: radial-gradient(circle at center, rgba(10, 32, 22, 0.45), rgba(4, 12, 8, 0.72));
+            z-index: 25;
+            padding: 18px;
+        }
+        .overlay.hidden { display: none; }
+        .card {
+            width: min(440px, 94vw);
+            background: rgba(9, 27, 19, 0.95);
+            border: 2px solid #52b788;
+            border-radius: 22px;
+            padding: 28px 24px;
+            text-align: center;
+            box-shadow: 0 0 60px rgba(64, 145, 108, 0.35);
+        }
+        h1 {
+            margin: 0 0 8px;
+            font-size: clamp(28px, 5.5vw, 38px);
+            background: linear-gradient(90deg, #b7e4c7, #50fa7b, #ffd166);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        p {
+            margin: 0 0 16px;
+            color: #b7e4c7;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .record-bar {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 16px;
+            font-size: 12px;
+            font-weight: 800;
+            color: #ffe08a;
+        }
+        .record-chip {
+            background: rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 209, 102, 0.45);
+            border-radius: 999px;
+            padding: 5px 12px;
+        }
+        .stack { display: flex; flex-direction: column; gap: 11px; }
+        .btn {
+            border: none;
+            border-radius: 14px;
+            padding: 14px 18px;
+            font-size: 15px;
+            font-weight: 900;
+            cursor: pointer;
+            transition: transform 0.08s ease;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn-primary { background: linear-gradient(135deg, #50fa7b, #2d6a4f); color: #06150d; }
+        .btn-easy   { background: rgba(80, 250, 123, 0.16); color: #80ffaa; border: 2px solid #50fa7b; }
+        .btn-medium { background: rgba(255, 209, 102, 0.16); color: #ffe08a; border: 2px solid #ffd166; }
+        .btn-hard   { background: rgba(255, 93, 143, 0.16); color: #ff9ab8; border: 2px solid #ff5d8f; }
+        .btn-ghost  { background: rgba(255, 255, 255, 0.08); color: #d8f3dc; border: 1px solid rgba(255, 255, 255, 0.2); padding: 11px; font-size: 13px; }
+        .summary-score { font-size: 34px; font-weight: 900; color: #ffd166; margin: 6px 0 14px; }
+    </style>
+</head>
+<body>
+    <div id="stage">
+        <canvas id="gameCanvas"></canvas>
+    </div>
+    <div id="crtOverlay"></div>
+
+    <div class="hud">
+        <div class="hud-group">
+            <div class="scoreboard" id="scoreboard">
+                <div class="team">YOU <div class="dots" id="youDots"></div></div>
+                <div class="score-num"><span id="youScore">0</span> - <span id="botScore">0</span></div>
+                <div class="team"><div class="dots" id="botDots"></div> BOT</div>
+            </div>
+            <div class="pill" id="roundPill">Round 1 / 5</div>
+        </div>
+        <div class="hud-group">
+            <button type="button" class="icon-btn" id="crtBtn" title="Toggle CRT scanlines (C)" aria-label="Toggle CRT scanlines">CRT</button>
+            <button type="button" class="icon-btn" id="restartBtn" title="Restart match (R)" aria-label="Restart match">↻</button>
+            <button type="button" class="icon-btn" id="pauseBtn" title="Pause (P)" aria-label="Pause game">II</button>
+            <button type="button" class="icon-btn" id="audioBtn" title="Toggle audio (M)" aria-label="Toggle audio"></button>
+        </div>
+    </div>
+
+    <div id="clockWrap"><div id="clockBar"></div></div>
+    <div class="banner" id="banner" style="display:none;"></div>
+    <div class="callout" id="callout"></div>
+
+    <div id="powerWrap">
+        <div class="power-label">
+            <span>POWER METER (Click / Space)</span>
+            <span id="powerReadout">50%</span>
+        </div>
+        <div class="power-track">
+            <div id="powerNeedle"></div>
+        </div>
+    </div>
+
+    <div class="overlay" id="menuOverlay">
+        <div class="card">
+            <h1>PENALTY SHOOTOUT</h1>
+            <p>90s arcade shootout vs Bot. Aim your shot, lock power, and react fast to dive on the bot's strike.</p>
+            <div class="record-bar">
+                <span class="record-chip" id="recordWins">Wins: 0 / 0</span>
+                <span class="record-chip" id="recordStreak">Streak: 0</span>
+                <span class="record-chip" id="recordDiff">Mode: Medium</span>
+            </div>
+            <div class="stack">
+                <button type="button" class="btn btn-primary" id="playBotBtn">Play vs Bot</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="overlay hidden" id="diffOverlay">
+        <div class="card">
+            <h1>SELECT DIFFICULTY</h1>
+            <p>Pick your challenge—the bot only gets a brief glance at your aim.</p>
+            <div class="stack">
+                <button type="button" class="btn btn-easy" data-diff="easy">Easy</button>
+                <button type="button" class="btn btn-medium" data-diff="medium">Medium</button>
+                <button type="button" class="btn btn-hard" data-diff="hard">Hard</button>
+                <button type="button" class="btn btn-ghost" id="backMenuBtn">Back</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="overlay hidden" id="pauseOverlay">
+        <div class="card">
+            <h1>PAUSED</h1>
+            <p>Match clock frozen. Resume when ready.</p>
+            <div class="stack">
+                <button type="button" class="btn btn-primary" id="resumeBtn">Resume</button>
+                <button type="button" class="btn btn-ghost" id="pauseMenuBtn">Main Menu</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="overlay hidden" id="endOverlay">
+        <div class="card">
+            <h1 id="endTitle">YOU WON!</h1>
+            <div class="summary-score" id="endScore">0 - 0</div>
+            <p id="endSub">Clean shootout performance.</p>
+            <div class="stack">
+                <button type="button" class="btn btn-primary" id="playAgainBtn">Play Again</button>
+                <button type="button" class="btn btn-ghost" id="endMenuBtn">Main Menu</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const crtOverlay = document.getElementById('crtOverlay');
+        const crtBtn = document.getElementById('crtBtn');
+        const scoreboard = document.getElementById('scoreboard');
+        const banner = document.getElementById('banner');
+        const calloutEl = document.getElementById('callout');
+        const clockWrap = document.getElementById('clockWrap');
+        const clockBar = document.getElementById('clockBar');
+        const powerWrap = document.getElementById('powerWrap');
+        const powerNeedle = document.getElementById('powerNeedle');
+        const powerReadout = document.getElementById('powerReadout');
+        const audioBtn = document.getElementById('audioBtn');
+
+        const menuOverlay = document.getElementById('menuOverlay');
+        const diffOverlay = document.getElementById('diffOverlay');
+        const pauseOverlay = document.getElementById('pauseOverlay');
+        const endOverlay = document.getElementById('endOverlay');
+
+        const RECORD_KEY = 'penalties_90s_record_v2';
+        let record = JSON.parse(localStorage.getItem(RECORD_KEY) || '{"wins":0,"played":0,"streak":0,"lastDiff":"medium"}');
+
+        let W = 0, H = 0, dpr = 1;
+        function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth;
+            H = window.innerHeight;
+            canvas.width = W * dpr;
+            canvas.height = H * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        function getGoalRect() {
+            const gw = Math.min(W * 0.68, 640);
+            const gh = Math.min(H * 0.34, 240);
+            const gx = (W - gw) / 2;
+            const gy = H * 0.21;
+            return { x: gx, y: gy, w: gw, h: gh };
+        }
+
+        // --- Audio (Menu music, referee whistle, stadium roar, kick, post clang, fanfare/sad) ---
+        let audioCtx = null, muted = false, menuMusicTimer = null, menuStep = 0;
+        let crowdLowGain = null, crowdMidGain = null, crowdStarted = false, crowdResetTimer = null;
+
+        function speakerSvg(isMuted) {
+            const waves = isMuted ? '' : '<path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.5a9 9 0 0 1 0 13"/>';
+            const slash = isMuted ? '<line x1="3" y1="3" x2="21" y2="21" stroke-linecap="round"/>' : '';
+            return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" fill="currentColor"/>${waves}${slash}</svg>`;
+        }
+        function syncAudioBtn() {
+            audioBtn.innerHTML = speakerSvg(muted);
+            audioBtn.style.borderColor = muted ? '#ff5d8f' : '#52b788';
+        }
+        syncAudioBtn();
+
+        function ensureAudio() {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+            return audioCtx;
+        }
+
+        function playRefereeWhistle() {
+            if (muted) return;
+            const c = ensureAudio();
+            if (!c) return;
+            const now = c.currentTime;
+
+            // Classic dual-tone pea-whistle with slight LFO trill
+            const lfo = c.createOscillator();
+            const lfoGain = c.createGain();
+            lfo.frequency.value = 34;
+            lfoGain.gain.value = 55;
+            lfo.connect(lfoGain);
+
+            [2820, 2990].forEach(freq => {
+                const osc = c.createOscillator();
+                const g = c.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, now);
+                lfoGain.connect(osc.frequency);
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.exponentialRampToValueAtTime(0.085, now + 0.02);
+                g.gain.setValueAtTime(0.08, now + 0.24);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+                osc.connect(g); g.connect(c.destination);
+                osc.start(now); osc.stop(now + 0.36);
+            });
+            lfo.start(now); lfo.stop(now + 0.36);
+        }
+
+        function startMenuMusic() {
+            stopMenuMusic();
+            if (muted) return;
+            const notes = [329.63, 392.00, 493.88, 587.33, 493.88, 392.00, 440.00, 392.00];
+            menuMusicTimer = setInterval(() => {
+                if (muted || phase !== 'menu') return;
+                const c = ensureAudio();
+                if (!c || c.state !== 'running') return;
+                const now = c.currentTime;
+                const osc = c.createOscillator(), g = c.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(notes[menuStep % notes.length], now);
+                g.gain.setValueAtTime(0.0001, now);
+                g.gain.exponentialRampToValueAtTime(0.045, now + 0.04);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+                osc.connect(g); g.connect(c.destination);
+                osc.start(now); osc.stop(now + 0.44);
+                menuStep++;
+            }, 460);
+        }
+        function stopMenuMusic() {
+            if (menuMusicTimer) { clearInterval(menuMusicTimer); menuMusicTimer = null; }
+        }
+
+        function makeBrownNoiseBuffer(c, seconds = 3) {
+            const len = Math.floor(c.sampleRate * seconds);
+            const buf = c.createBuffer(1, len, c.sampleRate);
+            const data = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < len; i++) {
+                const white = Math.random() * 2 - 1;
+                last = (last + 0.035 * white) / 1.035;
+                data[i] = last * 3.1;
+            }
+            return buf;
+        }
+
+        function startCrowdAmbience() {
+            const c = ensureAudio();
+            if (!c || crowdStarted) return;
+            crowdStarted = true;
+
+            const lowBuf = makeBrownNoiseBuffer(c, 4);
+            const lowSrc = c.createBufferSource();
+            lowSrc.buffer = lowBuf; lowSrc.loop = true;
+            const lowFilter = c.createBiquadFilter();
+            lowFilter.type = 'lowpass'; lowFilter.frequency.value = 340;
+            crowdLowGain = c.createGain();
+            crowdLowGain.gain.value = muted ? 0 : 0.14;
+            lowSrc.connect(lowFilter); lowFilter.connect(crowdLowGain); crowdLowGain.connect(c.destination);
+            lowSrc.start();
+
+            const midBuf = makeBrownNoiseBuffer(c, 4);
+            const midSrc = c.createBufferSource();
+            midSrc.buffer = midBuf; midSrc.loop = true;
+            const midFilter = c.createBiquadFilter();
+            midFilter.type = 'bandpass'; midFilter.frequency.value = 740; midFilter.Q.value = 0.45;
+            crowdMidGain = c.createGain();
+            crowdMidGain.gain.value = muted ? 0 : 0.09;
+            midSrc.connect(midFilter); midFilter.connect(crowdMidGain); crowdMidGain.connect(c.destination);
+            midSrc.start();
+        }
+
+        function setCrowdLevel(lowVal, midVal) {
+            if (!crowdLowGain || !crowdMidGain || !audioCtx) return;
+            const t = audioCtx.currentTime;
+            crowdLowGain.gain.setTargetAtTime(muted ? 0 : lowVal, t, 0.06);
+            crowdMidGain.gain.setTargetAtTime(muted ? 0 : midVal, t, 0.06);
+        }
+
+        function playKickSound() {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            const now = c.currentTime;
+            const osc = c.createOscillator(), g = c.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(175, now);
+            osc.frequency.exponentialRampToValueAtTime(40, now + 0.14);
+            g.gain.setValueAtTime(0.35, now);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+            osc.connect(g); g.connect(c.destination);
+            osc.start(now); osc.stop(now + 0.17);
+        }
+
+        function playPostClang() {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            const now = c.currentTime;
+            [620, 945, 1380].forEach((freq, i) => {
+                const osc = c.createOscillator(), g = c.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, now);
+                g.gain.setValueAtTime(0.14 / (i + 1), now);
+                g.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+                osc.connect(g); g.connect(c.destination);
+                osc.start(now); osc.stop(now + 0.34);
+            });
+        }
+
+        function playGoalRoar(isPlayerGoal = true) {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            startCrowdAmbience();
+            clearTimeout(crowdResetTimer);
+            setCrowdLevel(isPlayerGoal ? 0.52 : 0.34, isPlayerGoal ? 0.44 : 0.26);
+            crowdResetTimer = setTimeout(() => setCrowdLevel(0.14, 0.09), 2100);
+
+            const now = c.currentTime;
+            const roarBuf = makeBrownNoiseBuffer(c, 2.4);
+            const roarSrc = c.createBufferSource();
+            roarSrc.buffer = roarBuf;
+
+            const filter = c.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(420, now);
+            filter.frequency.exponentialRampToValueAtTime(1120, now + 0.35);
+            filter.frequency.exponentialRampToValueAtTime(520, now + 2.2);
+            filter.Q.value = 0.55;
+
+            const g = c.createGain();
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(isPlayerGoal ? 0.55 : 0.34, now + 0.14);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 2.35);
+
+            roarSrc.connect(filter); filter.connect(g); g.connect(c.destination);
+            roarSrc.start(now); roarSrc.stop(now + 2.4);
+
+            if (isPlayerGoal) {
+                [261.63, 392.00, 523.25].forEach((freq, idx) => {
+                    const osc = c.createOscillator(), og = c.createGain();
+                    osc.type = 'sawtooth';
+                    const lp = c.createBiquadFilter();
+                    lp.type = 'lowpass'; lp.frequency.value = 1250;
+                    osc.frequency.setValueAtTime(freq, now + 0.06);
+                    og.gain.setValueAtTime(0.0001, now + 0.06);
+                    og.gain.linearRampToValueAtTime(0.075 / (idx * 0.5 + 1), now + 0.18);
+                    og.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+                    osc.connect(lp); lp.connect(og); og.connect(c.destination);
+                    osc.start(now + 0.06); osc.stop(now + 1.4);
+                });
+            }
+        }
+
+        function playSaveCheer() {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            startCrowdAmbience();
+            clearTimeout(crowdResetTimer);
+            setCrowdLevel(0.32, 0.24);
+            crowdResetTimer = setTimeout(() => setCrowdLevel(0.14, 0.09), 1400);
+        }
+
+        function playWinFanfare() {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            playGoalRoar(true);
+            [523.25, 659.25, 783.99, 1046.50].forEach((f, i) => {
+                const t = c.currentTime + i * 0.12;
+                const osc = c.createOscillator(), g = c.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(f, t);
+                g.gain.setValueAtTime(0.001, t);
+                g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+                osc.connect(g); g.connect(c.destination);
+                osc.start(t); osc.stop(t + 0.36);
+            });
+        }
+
+        function playSadSound() {
+            if (muted) return;
+            const c = ensureAudio(); if (!c) return;
+            [392.00, 369.99, 349.23, 261.63].forEach((f, i) => {
+                const t = c.currentTime + i * 0.19;
+                const osc = c.createOscillator(), g = c.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, t);
+                g.gain.setValueAtTime(0.001, t);
+                g.gain.exponentialRampToValueAtTime(0.15, t + 0.03);
+                g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+                osc.connect(g); g.connect(c.destination);
+                osc.start(t); osc.stop(t + 0.44);
+            });
+        }
+
+        // --- Game State ---
+        let phase = 'menu';
+        let pausedFromPhase = 'user_aim';
+        let difficulty = record.lastDiff || 'medium';
+        let round = 1, maxRounds = 5;
+        let resultsYou = [], resultsBot = [];
+
+        let aimTarget = { x: 0, y: 0 };
+        let powerVal = 0.5, powerDir = 1;
+        let shotAnim = null;
+        let ballTrail = [];
+        let sparks = [];
+        let keeper = { x: 0, y: 0, targetX: 0, targetY: 0, diving: false };
+        let striker = { x: 0, y: 0, targetX: 0, targetY: 0, isBot: false, kickSwing: 0 };
+        let telegraph = null;
+        let diveMarker = null;
+        let shotClockStart = 0, shotClockDur = 1120;
+        let netRipple = 0, netImpact = { x: 0, y: 0 };
+        let shake = 0, floodPulse = 0, ballSpin = 0;
+        let confetti = [];
+        let turnTimer = null, calloutTimer = null;
+        let matchToken = 0;
+        let crtOn = false;
+
+        const DIFF_CFG = {
+            easy:   { flashMs: 650, shotWindowMs: 1650, saveRadius: 34, keeperSpeed: 0.08,  botAimJitter: 95 },
+            medium: { flashMs: 450, shotWindowMs: 1350, saveRadius: 42, keeperSpeed: 0.12,  botAimJitter: 55 },
+            hard:   { flashMs: 280, shotWindowMs: 1120, saveRadius: 48, keeperSpeed: 0.17,  botAimJitter: 24 }
+        };
+
+        function syncRecordUi() {
+            document.getElementById('recordWins').textContent = `Wins: ${record.wins} / ${record.played}`;
+            document.getElementById('recordStreak').textContent = `Streak: ${record.streak || 0}`;
+            const cap = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
+            document.getElementById('recordDiff').textContent = `Mode: ${cap}`;
+        }
+        syncRecordUi();
+
+        function flashScoreboard(kind) {
+            scoreboard.classList.remove('flash-goal', 'flash-save');
+            void scoreboard.offsetWidth;
+            scoreboard.classList.add(kind === 'goal' ? 'flash-goal' : 'flash-save');
+            setTimeout(() => scoreboard.classList.remove('flash-goal', 'flash-save'), 650);
+        }
+
+        function spawnSparks(x, y, color, count = 16) {
+            for (let i = 0; i < count; i++) {
+                const a = Math.random() * Math.PI * 2;
+                const sp = 90 + Math.random() * 240;
+                sparks.push({
+                    x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40,
+                    r: 2 + Math.random() * 2.5, color, life: 0.35 + Math.random() * 0.25
+                });
+            }
+        }
+
+        function showCallout(text) {
+            calloutEl.textContent = text;
+            calloutEl.classList.add('show');
+            clearTimeout(calloutTimer);
+            calloutTimer = setTimeout(() => calloutEl.classList.remove('show'), 1100);
+        }
+
+        function setBanner(text, show = true) {
+            banner.textContent = text;
+            banner.style.display = show ? 'block' : 'none';
+        }
+
+        function renderDots() {
+            const youDots = document.getElementById('youDots');
+            const botDots = document.getElementById('botDots');
+            youDots.innerHTML = ''; botDots.innerHTML = '';
+            const count = Math.max(maxRounds, resultsYou.length, resultsBot.length);
+            for (let i = 0; i < count; i++) {
+                const yd = document.createElement('div');
+                yd.className = 'dot' + (resultsYou[i] === true ? ' goal' : resultsYou[i] === false ? ' miss' : '');
+                youDots.appendChild(yd);
+                const bd = document.createElement('div');
+                bd.className = 'dot' + (resultsBot[i] === true ? ' goal' : resultsBot[i] === false ? ' miss' : '');
+                botDots.appendChild(bd);
+            }
+            document.getElementById('youScore').textContent = resultsYou.filter(Boolean).length;
+            document.getElementById('botScore').textContent = resultsBot.filter(Boolean).length;
+            document.getElementById('roundPill').textContent = round <= maxRounds ? `Round ${round} / ${maxRounds}` : `Sudden Death ${round - maxRounds}`;
+        }
+
+        function resetActors(isBotShooting) {
+            const g = getGoalRect();
+            keeper.x = g.x + g.w / 2;
+            keeper.y = g.y + g.h - 24;
+            keeper.targetX = keeper.x;
+            keeper.targetY = keeper.y;
+            keeper.diving = false;
+
+            striker.isBot = isBotShooting;
+            striker.x = W / 2 - 95;
+            striker.y = H * 0.94;
+            striker.targetX = W / 2 - 22;
+            striker.targetY = H * 0.87;
+            striker.kickSwing = 0;
+        }
+
+        function startMatch(diff) {
+            clearTimeout(turnTimer);
+            matchToken++;
+            difficulty = diff;
+            record.lastDiff = diff;
+            localStorage.setItem(RECORD_KEY, JSON.stringify(record));
+            syncRecordUi();
+
+            round = 1; maxRounds = 5;
+            resultsYou = []; resultsBot = []; confetti = []; ballTrail = []; sparks = [];
+            diveMarker = null;
+            stopMenuMusic();
+            startCrowdAmbience();
+            setCrowdLevel(0.14, 0.09);
+            diffOverlay.classList.add('hidden');
+            menuOverlay.classList.add('hidden');
+            pauseOverlay.classList.add('hidden');
+            endOverlay.classList.add('hidden');
+            renderDots();
+            beginUserTurn();
+        }
+
+        function beginUserTurn() {
+            resetActors(false);
+            shotAnim = null; telegraph = null; diveMarker = null;
+            clockWrap.classList.remove('active');
+            powerWrap.classList.remove('active');
+            phase = 'user_aim';
+            playRefereeWhistle();
+            if (round > 5) showCallout('SUDDEN DEATH');
+            setBanner('Click inside the goal to aim');
+        }
+
+        function launchConfetti() {
+            const colors = ['#50fa7b', '#ffd166', '#00f5d4', '#ff79c6', '#ffffff'];
+            confetti = Array.from({ length: 130 }, () => ({
+                x: W / 2 + (Math.random() - 0.5) * 160,
+                y: H * 0.35,
+                vx: (Math.random() - 0.5) * 14,
+                vy: -6 - Math.random() * 8,
+                rot: Math.random() * Math.PI * 2,
+                vr: (Math.random() - 0.5) * 0.25,
+                w: 7 + Math.random() * 6,
+                h: 4 + Math.random() * 5,
+                c: colors[Math.floor(Math.random() * colors.length)],
+                life: 115 + Math.random() * 40
+            }));
+        }
+
+        function resolveUserShot() {
+            const g = getGoalRect();
+            const cfg = DIFF_CFG[difficulty];
+            const isPanenka = Math.abs(aimTarget.x - (g.x + g.w / 2)) < g.w * 0.14 && aimTarget.y < g.y + g.h * 0.5;
+            const nearPost = Math.abs(aimTarget.x - g.x) < 18 || Math.abs(aimTarget.x - (g.x + g.w)) < 18 || Math.abs(aimTarget.y - g.y) < 14;
+            const hitWoodwork = nearPost && Math.random() < 0.35;
+
+            keeper.diving = true;
+            if (isPanenka && difficulty !== 'hard') {
+                keeper.targetX = g.x + g.w * (Math.random() < 0.5 ? 0.18 : 0.82);
+                keeper.targetY = g.y + g.h - 24;
+            } else {
+                const glanceError = (Math.random() - 0.5) * cfg.botAimJitter * 2.2;
+                keeper.targetX = Math.max(g.x + 36, Math.min(g.x + g.w - 36, aimTarget.x + glanceError));
+                keeper.targetY = Math.max(g.y + 34, Math.min(g.y + g.h - 18, aimTarget.y));
+            }
+
+            const distToKeeper = Math.hypot(aimTarget.x - keeper.targetX, aimTarget.y - keeper.targetY);
+            const powerBonus = powerVal >= 0.68 && powerVal <= 0.96 ? 18 : 0;
+            const saved = !hitWoodwork && !isPanenka && distToKeeper < (cfg.saveRadius - 8) && powerBonus === 0;
+
+            striker.kickSwing = 1;
+            shake = Math.max(shake, powerVal > 0.75 ? 9 : 5);
+            spawnSparks(W / 2, H * 0.87, '#d8f3dc', 10);
+            shotAnim = {
+                fromX: W / 2, fromY: H * 0.87,
+                toX: aimTarget.x, toY: aimTarget.y,
+                t: 0, dur: isPanenka ? 0.72 : (0.56 - powerVal * 0.2),
+                arc: isPanenka ? 125 : 44,
+                highPower: powerVal >= 0.7,
+                hitWoodwork,
+                isGoal: !saved && !hitWoodwork, isBot: false
+            };
+            phase = 'user_anim';
+            playKickSound();
+            if (isPanenka) showCallout('PANENKA');
+            else if (aimTarget.y < g.y + g.h * 0.35) showCallout('TOP BIN');
+            setBanner('STRIKE!');
+        }
+
+        function beginBotTurn() {
+            resetActors(true);
+            shotAnim = null; diveMarker = null;
+            const g = getGoalRect();
+            const cfg = DIFF_CFG[difficulty];
+            const bx = g.x + 34 + Math.random() * (g.w - 68);
+            const by = g.y + 26 + Math.random() * (g.h - 54);
+
+            aimTarget = { x: bx, y: by };
+            telegraph = { x: bx, y: by, showUntil: performance.now() + cfg.flashMs };
+            shotClockStart = performance.now();
+            shotClockDur = cfg.shotWindowMs;
+            clockWrap.classList.add('active');
+            phase = 'bot_rush';
+            playRefereeWhistle();
+            setBanner('DIVE! Click the goal to save!');
+
+            const token = matchToken;
+            turnTimer = setTimeout(() => {
+                if (token === matchToken && phase === 'bot_rush') {
+                    launchBotShot(null);
+                }
+            }, cfg.shotWindowMs);
+        }
+
+        function launchBotShot(userSavePoint) {
+            clearTimeout(turnTimer);
+            clockWrap.classList.remove('active');
+            const g = getGoalRect();
+            const cfg = DIFF_CFG[difficulty];
+            keeper.diving = true;
+
+            let saved = false;
+            if (userSavePoint) {
+                const clampedX = Math.max(g.x + 36, Math.min(g.x + g.w - 36, userSavePoint.x));
+                const clampedY = Math.max(g.y + 34, Math.min(g.y + g.h - 18, userSavePoint.y));
+                keeper.targetX = clampedX;
+                keeper.targetY = clampedY;
+                diveMarker = { x: clampedX, y: clampedY, alpha: 0.9 };
+                const dist = Math.hypot(aimTarget.x - clampedX, aimTarget.y - clampedY);
+                saved = dist <= cfg.saveRadius + 30;
+            }
+
+            striker.kickSwing = 1;
+            shake = Math.max(shake, 7);
+            spawnSparks(W / 2, H * 0.87, '#ffd166', 10);
+            shotAnim = {
+                fromX: W / 2, fromY: H * 0.87,
+                toX: aimTarget.x, toY: aimTarget.y,
+                t: 0, dur: 0.44, arc: 46,
+                highPower: true,
+                hitWoodwork: false,
+                isGoal: !saved, isBot: true
+            };
+            phase = 'bot_anim';
+            telegraph = null;
+            playKickSound();
+        }
+
+        function afterRoundResult(isBot, isGoal, hitWoodwork, impactX, impactY) {
+            if (isBot) resultsBot.push(isGoal);
+            else resultsYou.push(isGoal);
+            renderDots();
+
+            if (hitWoodwork) {
+                playPostClang();
+                shake = Math.max(shake, 11);
+                spawnSparks(impactX, impactY, '#ffffff', 22);
+                showCallout('WOODWORK');
+                setBanner('OFF THE POST!', true);
+            } else if (isGoal) {
+                netRipple = 1;
+                netImpact = { x: impactX, y: impactY };
+                floodPulse = 1;
+                flashScoreboard('goal');
+                spawnSparks(impactX, impactY, '#50fa7b', 18);
+                playGoalRoar(!isBot);
+                showCallout(isBot ? 'BOT SCORES' : 'GOAL!!');
+                setBanner(isBot ? 'BOT SCORES!' : 'GOAL!!', true);
+            } else {
+                shake = Math.max(shake, 8);
+                flashScoreboard('save');
+                spawnSparks(impactX, impactY, '#ffd166', 16);
+                if (isBot) {
+                    floodPulse = 0.7;
+                    playSaveCheer();
+                    showCallout('DENIED');
+                    setBanner('SAVED!', true);
+                } else {
+                    playSadSound();
+                    showCallout('KEEPER SAVED');
+                    setBanner('KEEPER SAVED!', true);
+                }
+            }
+
+            const token = matchToken;
+            turnTimer = setTimeout(() => {
+                if (token !== matchToken) return;
+                if (!isBot) { beginBotTurn(); return; }
+                const youG = resultsYou.filter(Boolean).length;
+                const botG = resultsBot.filter(Boolean).length;
+                const played = resultsYou.length;
+                const rem = Math.max(0, maxRounds - played);
+                const decidedEarly = played >= maxRounds && youG !== botG;
+                const clinched = played < maxRounds && (youG > botG + rem || botG > youG + rem);
+                if (decidedEarly || clinched) finishMatch(youG, botG);
+                else {
+                    round++;
+                    if (round > maxRounds) maxRounds = round;
+                    beginUserTurn();
+                }
+            }, 1150);
+        }
+
+        function finishMatch(youG, botG) {
+            phase = 'gameover';
+            clockWrap.classList.remove('active');
+            powerWrap.classList.remove('active');
+            setBanner('', false);
+
+            record.played++;
+            if (youG > botG) {
+                record.wins++;
+                record.streak = (record.streak || 0) + 1;
+            } else {
+                record.streak = 0;
+            }
+            localStorage.setItem(RECORD_KEY, JSON.stringify(record));
+            syncRecordUi();
+
+            document.getElementById('endScore').textContent = `${youG} - ${botG}`;
+            if (youG > botG) {
+                document.getElementById('endTitle').textContent = 'YOU WON!';
+                document.getElementById('endSub').textContent = `You beat the ${difficulty} bot keeper.`;
+                launchConfetti();
+                playWinFanfare();
+            } else {
+                document.getElementById('endTitle').textContent = 'BOT WON';
+                document.getElementById('endSub').textContent = 'Fast reflexes next time—run it back.';
+                playSadSound();
+            }
+            endOverlay.classList.remove('hidden');
+        }
+
+        function togglePause() {
+            if (phase === 'paused') {
+                pauseOverlay.classList.add('hidden');
+                phase = pausedFromPhase;
+            } else if (['user_aim', 'user_power', 'bot_rush'].includes(phase)) {
+                pausedFromPhase = phase;
+                phase = 'paused';
+                pauseOverlay.classList.remove('hidden');
+            }
+        }
+
+        function toggleCrt() {
+            crtOn = !crtOn;
+            crtOverlay.classList.toggle('on', crtOn);
+            crtBtn.classList.toggle('active', crtOn);
+        }
+
+        // --- Input ---
+        canvas.addEventListener('pointerdown', e => {
+            if (e.button !== 0 || phase === 'paused') return;
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            const g = getGoalRect();
+
+            if (phase === 'user_aim') {
+                aimTarget = {
+                    x: Math.max(g.x + 14, Math.min(g.x + g.w - 14, x)),
+                    y: Math.max(g.y + 14, Math.min(g.y + g.h - 10, y))
+                };
+                phase = 'user_power';
+                powerVal = 0.3; powerDir = 1;
+                powerWrap.classList.add('active');
+                setBanner('Click or press Space to lock POWER!');
+            } else if (phase === 'user_power') {
+                powerWrap.classList.remove('active');
+                resolveUserShot();
+            } else if (phase === 'bot_rush') {
+                launchBotShot({ x, y });
+            }
+        });
+
+        window.addEventListener('keydown', e => {
+            if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+            if (e.code === 'KeyC') toggleCrt();
+            if (e.code === 'KeyM') audioBtn.click();
+            if (e.code === 'KeyR' && phase !== 'menu') startMatch(difficulty);
+            if ((e.code === 'Space' || e.code === 'Enter') && phase === 'user_power') {
+                e.preventDefault();
+                powerWrap.classList.remove('active');
+                resolveUserShot();
+            }
+        });
+
+        crtBtn.addEventListener('click', toggleCrt);
+        document.getElementById('pauseBtn').addEventListener('click', togglePause);
+        document.getElementById('resumeBtn').addEventListener('click', togglePause);
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            if (phase !== 'menu') startMatch(difficulty);
+        });
+        document.getElementById('pauseMenuBtn').addEventListener('click', () => {
+            clearTimeout(turnTimer);
+            matchToken++;
+            pauseOverlay.classList.add('hidden');
+            clockWrap.classList.remove('active');
+            powerWrap.classList.remove('active');
+            menuOverlay.classList.remove('hidden');
+            phase = 'menu';
+            setCrowdLevel(0, 0);
+            startMenuMusic();
+        });
+
+        audioBtn.addEventListener('click', () => {
+            muted = !muted;
+            syncAudioBtn();
+            setCrowdLevel(0.14, 0.09);
+            if (!muted && phase === 'menu') startMenuMusic();
+            if (muted) stopMenuMusic();
+        });
+
+        document.getElementById('playBotBtn').addEventListener('click', () => {
+            ensureAudio();
+            menuOverlay.classList.add('hidden');
+            diffOverlay.classList.remove('hidden');
+        });
+        document.getElementById('backMenuBtn').addEventListener('click', () => {
+            diffOverlay.classList.add('hidden');
+            menuOverlay.classList.remove('hidden');
+            phase = 'menu';
+            startMenuMusic();
+        });
+        document.querySelectorAll('[data-diff]').forEach(btn => {
+            btn.addEventListener('click', () => startMatch(btn.dataset.diff));
+        });
+        document.getElementById('playAgainBtn').addEventListener('click', () => startMatch(difficulty));
+        document.getElementById('endMenuBtn').addEventListener('click', () => {
+            clearTimeout(turnTimer);
+            matchToken++;
+            endOverlay.classList.add('hidden');
+            menuOverlay.classList.remove('hidden');
+            phase = 'menu';
+            setCrowdLevel(0, 0);
+            startMenuMusic();
+        });
+
+        // --- Loop ---
+        let last = performance.now();
+        function loop(now) {
+            const dt = Math.min(0.05, (now - last) / 1000);
+            last = now;
+
+            if (phase !== 'paused') {
+                if (phase === 'user_power') {
+                    powerVal += powerDir * dt * 1.5;
+                    if (powerVal >= 1) { powerVal = 1; powerDir = -1; }
+                    if (powerVal <= 0) { powerVal = 0; powerDir = 1; }
+                    powerNeedle.style.left = `calc(${powerVal * 100}% - 4px)`;
+                    powerReadout.textContent = `${Math.round(powerVal * 100)}%`;
+                }
+
+                if (phase === 'bot_rush') {
+                    striker.x += (striker.targetX - striker.x) * Math.min(1, dt * 4.5);
+                    striker.y += (striker.targetY - striker.y) * Math.min(1, dt * 4.5);
+                    const rem = Math.max(0, 1 - (now - shotClockStart) / shotClockDur);
+                    clockBar.style.transform = `scaleX(${rem})`;
+                }
+
+                if (shotAnim && shotAnim.t < 1) {
+                    shotAnim.t = Math.min(1, shotAnim.t + dt / shotAnim.dur);
+                    ballSpin += dt * 16;
+                    const cfg = DIFF_CFG[difficulty];
+                    keeper.x += (keeper.targetX - keeper.x) * Math.min(1, dt * cfg.keeperSpeed * 60);
+                    keeper.y += (keeper.targetY - keeper.y) * Math.min(1, dt * cfg.keeperSpeed * 60);
+                    if (shotAnim.t >= 1) {
+                        const done = shotAnim;
+                        shotAnim = null;
+                        afterRoundResult(done.isBot, done.isGoal, done.hitWoodwork, done.toX, done.toY);
+                    }
+                }
+
+                for (let i = sparks.length - 1; i >= 0; i--) {
+                    const s = sparks[i];
+                    s.x += s.vx * dt;
+                    s.y += s.vy * dt;
+                    s.vy += 320 * dt;
+                    s.life -= dt;
+                    if (s.life <= 0) sparks.splice(i, 1);
+                }
+
+                if (diveMarker) {
+                    diveMarker.alpha -= dt * 0.7;
+                    if (diveMarker.alpha <= 0) diveMarker = null;
+                }
+                if (netRipple > 0) netRipple = Math.max(0, netRipple - dt * 2.2);
+                if (shake > 0) shake = Math.max(0, shake - dt * 28);
+                if (floodPulse > 0) floodPulse = Math.max(0, floodPulse - dt * 1.4);
+            }
+
+            draw(now);
+            requestAnimationFrame(loop);
+        }
+
+        function drawFootball(x, y, r, rot) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+            ctx.beginPath();
+            ctx.ellipse(x, y + r * 0.85, r * 0.95, r * 0.38, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.translate(x, y);
+            ctx.rotate(rot);
+
+            const grad = ctx.createRadialGradient(-r * 0.32, -r * 0.35, r * 0.1, 0, 0, r);
+            grad.addColorStop(0, '#ffffff');
+            grad.addColorStop(0.72, '#e8edf2');
+            grad.addColorStop(1, '#9aa5b1');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.clip();
+            ctx.fillStyle = '#141a22';
+            ctx.beginPath();
+            for (let i = 0; i < 5; i++) {
+                const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+                const px = Math.cos(a) * r * 0.36;
+                const py = Math.sin(a) * r * 0.36;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = '#141a22';
+            ctx.lineWidth = Math.max(1.2, r * 0.09);
+            for (let i = 0; i < 5; i++) {
+                const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(a) * r * 0.36, Math.sin(a) * r * 0.36);
+                ctx.lineTo(Math.cos(a) * r * 1.05, Math.sin(a) * r * 1.05);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function draw(now) {
+            ctx.save();
+            if (shake > 0) {
+                ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+            }
+
+            const sky = ctx.createLinearGradient(0, 0, 0, H * 0.48);
+            sky.addColorStop(0, '#07140f');
+            sky.addColorStop(0.65, '#133124');
+            sky.addColorStop(1, '#1e4635');
+            ctx.fillStyle = sky;
+            ctx.fillRect(0, 0, W, H * 0.48);
+
+            // Floodlight cones
+            const beamAlpha = 0.055 + floodPulse * 0.09;
+            ctx.fillStyle = `rgba(255, 248, 200, ${beamAlpha})`;
+            ctx.beginPath();
+            ctx.moveTo(W * 0.1, 0); ctx.lineTo(W * 0.42, H * 0.52); ctx.lineTo(W * 0.2, H * 0.52);
+            ctx.closePath(); ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(W * 0.9, 0); ctx.lineTo(W * 0.8, H * 0.52); ctx.lineTo(W * 0.58, H * 0.52);
+            ctx.closePath(); ctx.fill();
+
+            if (floodPulse > 0) {
+                ctx.fillStyle = `rgba(255, 243, 176, ${floodPulse * 0.14})`;
+                ctx.fillRect(0, 0, W, H * 0.55);
+            }
+
+            const waveOffset = floodPulse > 0 ? Math.sin(now * 0.025) * 6 * floodPulse : 0;
+            for (let i = 0; i < 140; i++) {
+                const cx = ((i * 73) % (W + 40)) - 20;
+                const cy = 22 + ((i * 29) % 72) + waveOffset * (i % 2 === 0 ? 1 : -1);
+                ctx.fillStyle = i % 3 === 0 ? 'rgba(255,209,102,0.38)' : i % 2 === 0 ? 'rgba(116,198,157,0.35)' : 'rgba(255,255,255,0.24)';
+                ctx.fillRect(cx, cy, 8, 6);
+            }
+
+            const stripes = 9;
+            for (let i = 0; i < stripes; i++) {
+                const y0 = H * 0.44 + (i / stripes) * (H * 0.56);
+                const y1 = H * 0.44 + ((i + 1) / stripes) * (H * 0.56);
+                ctx.fillStyle = i % 2 === 0 ? '#2b6b4d' : '#235940';
+                ctx.fillRect(0, y0, W, y1 - y0 + 1);
+            }
+
+            ctx.strokeStyle = 'rgba(244,255,248,0.65)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(W * 0.06, H);
+            ctx.lineTo(W * 0.27, H * 0.47);
+            ctx.lineTo(W * 0.73, H * 0.47);
+            ctx.lineTo(W * 0.94, H);
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(244,255,248,0.8)';
+            ctx.beginPath();
+            ctx.ellipse(W / 2, H * 0.87, 14, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const g = getGoalRect();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+            ctx.fillRect(g.x, g.y, g.w, g.h);
+
+            // Net with localized impact bulge
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+            ctx.lineWidth = 1;
+            const rippleAmp = netRipple * 14;
+            for (let x = g.x; x <= g.x + g.w; x += 24) {
+                const dist = Math.abs(x - netImpact.x);
+                const push = netRipple > 0 ? Math.max(0, 1 - dist / 140) * Math.sin(now * 0.04) * rippleAmp : 0;
+                ctx.beginPath(); ctx.moveTo(x, g.y); ctx.lineTo(x + push, g.y + g.h); ctx.stroke();
+            }
+            for (let y = g.y; y <= g.y + g.h; y += 22) {
+                const dist = Math.abs(y - netImpact.y);
+                const push = netRipple > 0 ? Math.max(0, 1 - dist / 110) * Math.sin(now * 0.04) * rippleAmp * 0.6 : 0;
+                ctx.beginPath(); ctx.moveTo(g.x, y); ctx.lineTo(g.x + g.w, y + push); ctx.stroke();
+            }
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 7;
+            ctx.strokeRect(g.x, g.y, g.w, g.h);
+
+            if (diveMarker) {
+                ctx.strokeStyle = `rgba(0, 245, 212, ${diveMarker.alpha})`;
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([6, 4]);
+                ctx.beginPath();
+                ctx.arc(diveMarker.x, diveMarker.y, 24, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            if (phase === 'bot_rush') {
+                const pulse = 0.55 + 0.45 * Math.sin(now * 0.02);
+                ctx.strokeStyle = `rgba(80, 250, 123, ${pulse})`;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(g.x + 4, g.y + 4, g.w - 8, g.h - 8);
+                if (telegraph && now < telegraph.showUntil) {
+                    ctx.fillStyle = 'rgba(255, 93, 143, 0.42)';
+                    ctx.beginPath();
+                    ctx.arc(telegraph.x, telegraph.y, 30, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#ff5d8f';
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+            }
+
+            if (phase === 'user_power') {
+                ctx.strokeStyle = '#50fa7b';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(aimTarget.x, aimTarget.y, 16, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Goalkeeper with dive shadow, stretch, and #1 kit
+            const kx = keeper.x || (g.x + g.w / 2);
+            const ky = keeper.y || (g.y + g.h - 24);
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath();
+            ctx.ellipse(kx, g.y + g.h - 6, keeper.diving ? 34 : 22, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.save();
+            ctx.translate(kx, ky);
+            ctx.rotate((kx - (g.x + g.w / 2)) * 0.0055);
+            ctx.fillStyle = '#ffd166';
+            ctx.fillRect(-15, -22, 30, 44);
+            ctx.fillStyle = '#111827';
+            ctx.font = '900 15px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('1', 0, 6);
+            ctx.beginPath(); ctx.arc(0, -31, 11, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#ff5d8f';
+            ctx.beginPath(); ctx.arc(-28, -6, 10, 0, Math.PI * 2); ctx.arc(28, -6, 10, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+
+            // Striker with #9 kit and boots
+            const sx = striker.x || (W / 2 - 40);
+            const sy = striker.y || (H * 0.89);
+            ctx.save();
+            ctx.translate(sx, sy);
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath(); ctx.ellipse(0, 26, 22, 7, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#e5e7eb';
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(-6, 6); ctx.lineTo(-10, 24);
+            ctx.moveTo(6, 6); ctx.lineTo(12 + striker.kickSwing * 14, 20 - striker.kickSwing * 8);
+            ctx.stroke();
+            ctx.fillStyle = striker.isBot ? '#ff5d8f' : '#00f5d4';
+            ctx.fillRect(-14, -22, 28, 30);
+            ctx.fillStyle = '#06150d';
+            ctx.font = '900 14px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('9', 0, -2);
+            ctx.fillStyle = '#f3d5b5';
+            ctx.beginPath(); ctx.arc(0, -32, 11, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+
+            let bx = W / 2, by = H * 0.87, br = 16;
+            if (shotAnim) {
+                const t = shotAnim.t;
+                bx = shotAnim.fromX + (shotAnim.toX - shotAnim.fromX) * t;
+                by = shotAnim.fromY + (shotAnim.toY - shotAnim.fromY) * t - Math.sin(t * Math.PI) * shotAnim.arc;
+                br = 16 - t * 4;
+                if (shotAnim.highPower) {
+                    ballTrail.push({ x: bx, y: by, r: br * 0.8, a: 0.45 });
+                    if (ballTrail.length > 8) ballTrail.shift();
+                }
+            }
+
+            for (let i = ballTrail.length - 1; i >= 0; i--) {
+                const tr = ballTrail[i];
+                ctx.fillStyle = `rgba(255, 255, 255, ${tr.a})`;
+                ctx.beginPath(); ctx.arc(tr.x, tr.y, tr.r, 0, Math.PI * 2); ctx.fill();
+                tr.a *= 0.78;
+                if (tr.a < 0.04) ballTrail.splice(i, 1);
+            }
+
+            drawFootball(bx, by, br, ballSpin);
+
+            // Sparks / turf divots
+            for (const s of sparks) {
+                ctx.fillStyle = s.color;
+                ctx.globalAlpha = Math.max(0, s.life * 2);
+                ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            for (let i = confetti.length - 1; i >= 0; i--) {
+                const p = confetti[i];
+                p.x += p.vx; p.y += p.vy; p.vy += 0.25; p.rot += p.vr; p.life--;
+                if (p.life <= 0) { confetti.splice(i, 1); continue; }
+                ctx.save();
+                ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+                ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        requestAnimationFrame(loop);
+    </script>
+</body>
+</html>
